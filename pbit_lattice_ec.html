@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>1024x1024 p-Bit Array Simulator (EC + Coupling Modes)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: #0f1117;
+      color: #e1e7ed;
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+    }
+    #sidebar {
+      width: 360px;
+      background: #181b24;
+      border-right: 1px solid #2a2e3d;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      overflow-y: auto;
+    }
+    h2 { font-size: 1.1rem; color: #58a6ff; margin-bottom: 2px; }
+    h3 { font-size: 0.8rem; color: #6e7681; text-transform: uppercase; letter-spacing: 0.05em; margin-top: 4px; }
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    label { font-size: 0.85rem; color: #8b949e; display: flex; justify-content: space-between; }
+    input[type="range"] { width: 100%; accent-color: #58a6ff; }
+    select, button, input[type="file"] {
+      background: #21262d;
+      border: 1px solid #363b47;
+      color: #c9d1d9;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+    button:hover { background: #30363d; }
+    .btn-primary { background: #238636; color: white; border: none; font-weight: bold; }
+    .btn-primary:hover { background: #2ea043; }
+    .btn-danger { background: #da3633; color: white; border: none; }
+    .btn-danger:hover { background: #f85149; }
+    .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: #8b949e; }
+    .checkbox-row input { accent-color: #58a6ff; width: 16px; height: 16px; }
+    .status-line { font-size: 0.72rem; color: #6e7681; font-family: monospace; line-height: 1.4; }
+
+    #drop-zone {
+      border: 2px dashed #363b47;
+      border-radius: 8px;
+      padding: 15px;
+      text-align: center;
+      background: #111319;
+      transition: border-color 0.2s;
+    }
+    #drop-zone.hover { border-color: #58a6ff; background: #182232; }
+
+    #main-content {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      position: relative;
+    }
+    canvas {
+      background: #000;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+      border-radius: 4px;
+      max-width: 80vh;
+      max-height: 80vh;
+      width: 100%;
+      height: auto;
+      image-rendering: pixelated;
+    }
+    .stats {
+      margin-top: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      font-family: monospace;
+      font-size: 0.85rem;
+      color: #8b949e;
+      justify-content: center;
+      max-width: 700px;
+    }
+    #rebuild-flag {
+      position: absolute;
+      top: 20px;
+      background: #21262d;
+      border: 1px solid #58a6ff;
+      color: #58a6ff;
+      padding: 6px 14px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      font-family: monospace;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+<div id="sidebar">
+  <h2>p-Bit Lattice Controls</h2>
+
+  <div class="control-group">
+    <label>Inverse Temp (&beta;): <span id="val-beta">0.44</span></label>
+    <input type="range" id="beta" min="0.01" max="1.5" step="0.01" value="0.44">
+  </div>
+
+  <div class="control-group">
+    <label>Coupling Strength (J): <span id="val-j">1.00</span></label>
+    <input type="range" id="coupling" min="-2.0" max="2.0" step="0.05" value="1.00">
+  </div>
+
+  <div class="control-group">
+    <label>Target Photo Weight (&lambda;): <span id="val-lambda">1.20</span></label>
+    <input type="range" id="lambda" min="0.0" max="3.0" step="0.1" value="1.20">
+  </div>
+
+  <hr style="border-color:#2a2e3d;">
+  <h3>Entanglement / Coupling Topology</h3>
+
+  <div class="control-group">
+    <label>Connectivity mode</label>
+    <select id="connectivity">
+      <option value="von4">Von Neumann (4 nn)</option>
+      <option value="moore8">Moore (8 nn, incl. diagonals)</option>
+      <option value="hex6">Offset-Hex (6 nn)</option>
+    </select>
+  </div>
+
+  <div class="control-group">
+    <label>Remote / small-world links (k): <span id="val-remotek">0</span></label>
+    <input type="range" id="remotek" min="0" max="4" step="1" value="0">
+  </div>
+
+  <div class="control-group">
+    <label>Remote link weight: <span id="val-remotew">0.30</span></label>
+    <input type="range" id="remotew" min="0.0" max="1.0" step="0.05" value="0.30">
+  </div>
+
+  <div class="status-line" id="topo-status">topology: von4, 0 remote links</div>
+
+  <hr style="border-color:#2a2e3d;">
+  <h3>Error Correction</h3>
+
+  <div class="control-group">
+    <label>Redundancy (Layer 1 EC — majority vote)</label>
+    <select id="redundancy">
+      <option value="1">1 (off)</option>
+      <option value="3">3</option>
+      <option value="5">5</option>
+    </select>
+  </div>
+
+  <div class="checkbox-row">
+    <input type="checkbox" id="ec-enabled">
+    <label style="display:inline;">Layer 2 EC — checkpoint / rollback + stall-reheat</label>
+  </div>
+
+  <div class="control-group">
+    <label>Rollback slack (energy/site): <span id="val-slack">0.05</span></label>
+    <input type="range" id="slack" min="0.0" max="0.5" step="0.01" value="0.05">
+  </div>
+
+  <hr style="border-color:#2a2e3d;">
+
+  <h2>Upload Target Image</h2>
+  <div id="drop-zone">
+    <p style="font-size:0.8rem; color:#8b949e; margin-bottom:8px;">Drag & Drop Image or</p>
+    <input type="file" id="file-input" accept="image/*" style="width: 100%;">
+  </div>
+
+  <div class="control-group">
+    <label>Color Palette</label>
+    <select id="palette">
+      <option value="cyan-magenta">Neon Cyan (+1) / Magenta (-1)</option>
+      <option value="monochrome">Black & White</option>
+      <option value="cyberpunk">Cyberpunk Green / Purple</option>
+    </select>
+  </div>
+
+  <div style="display:flex; gap:8px; margin-top:10px;">
+    <button id="btn-toggle" class="btn-primary" style="flex:1;">Pause</button>
+    <button id="btn-reset" class="btn-danger">Reset Grid</button>
+  </div>
+</div>
+
+<div id="main-content">
+  <div id="rebuild-flag">Rebuilding topology…</div>
+  <canvas id="canvas" width="1024" height="1024"></canvas>
+  <div class="stats">
+    <span>Grid: 1024x1024 (1,048,576 p-bits)</span>
+    <span>FPS: <span id="val-fps">0</span></span>
+    <span>Magnetization: <span id="val-mag">0.00</span></span>
+    <span>Energy/site: <span id="val-energy">-</span></span>
+    <span>EC Rollbacks: <span id="val-corrections">0</span></span>
+    <span>Reheats: <span id="val-reheats">0</span></span>
+  </div>
+</div>
+
+<script>
+  const SIZE = 1024;
+  const N = SIZE * SIZE;
+
+  // ---------- physical params ----------
+  let beta = 0.44;
+  let J = 1.0;
+  let lambda = 1.2;
+  let running = true;
+  let palette = 'cyan-magenta';
+
+  // ---------- coupling / topology (ported from pbit_factorizer.py connectivity modes) ----------
+  let connectivity = 'von4';
+  let remoteK = 0;
+  let remoteWeight = 0.30;
+  let neighborCount = 4;
+  let neighborIdx = null;   // Int32Array(N * neighborCount) - flattened neighbor site indices
+  let neighborW = null;     // Float32Array(N * neighborCount) - matching weights, w = 1/(|di|+|dj|)
+  let remoteIdx = null;     // Int32Array(N * remoteK) - small-world long-range links
+
+  // ---------- error correction (ported from pbit_factorizer.py EC layers) ----------
+  let R = 1;                     // redundancy: physical p-bits per logical site (Layer 1 EC)
+  let physicalSpins = null;      // Int8Array(N * R), values in {-1,+1}
+  let logical = null;            // Int8Array(N), majority-vote decoded logical spin, values in {-1,+1}
+  let ecEnabled = false;          // Layer 2 EC: checkpoint/rollback + stall-reheat
+  let slack = 0.05;               // allowed energy/site drift before rollback
+  let bestEnergyPerSite = Infinity;
+  let bestPhysical = null;
+  let bestLogical = null;
+  let corrections = 0;
+  let reheats = 0;
+  let stallCounter = 0;
+  let reheatFramesLeft = 0;
+  const CHECK_EVERY = 50;         // frames between energy checks (mirrors py's ec_every)
+  const STALL_PATIENCE = 5;
+  const REHEAT_DURATION = 100;
+  const REHEAT_FACTOR = 2.5;
+  let framesSinceCheck = 0;
+
+  const targetField = new Float32Array(N); // Local h_i bias from image
+
+  // Canvas setup
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const imgData = ctx.createImageData(SIZE, SIZE);
+  const buf32 = new Uint32Array(imgData.data.buffer);
+
+  const PALETTES = {
+    'cyan-magenta': { pos: 0xFF00E5FF, neg: 0xFFFF00FF },
+    'monochrome':   { pos: 0xFFFFFFFF, neg: 0xFF000000 },
+    'cyberpunk':    { pos: 0xFF00FF66, neg: 0xFF8800AA }
+  };
+
+  const rebuildFlag = document.getElementById('rebuild-flag');
+  const topoStatus = document.getElementById('topo-status');
+
+  // ---------- topology construction (von4 / moore8 / hex6 + remote small-world links) ----------
+  // Offsets carry weight = 1/(|di|+|dj|), exactly matching pbit_factorizer.py's local-connectivity
+  // weighting scheme. 'full' connectivity from the py file is omitted here: it's O(N^2) and
+  // infeasible at 1024x1024 (~1.1e6 sites). 'none' is omitted as it isolates the lattice entirely.
+  const VON4    = [[-1,0,1.0],[1,0,1.0],[0,-1,1.0],[0,1,1.0]];
+  const MOORE8  = [[-1,0,1.0],[1,0,1.0],[0,-1,1.0],[0,1,1.0],[-1,-1,0.5],[1,1,0.5],[-1,1,0.5],[1,-1,0.5]];
+  const HEX6_EVEN = [[-1,-1,0.5],[-1,0,1.0],[1,-1,0.5],[1,0,1.0],[0,-1,1.0],[0,1,1.0]];
+  const HEX6_ODD   = [[-1,0,1.0],[-1,1,0.5],[1,0,1.0],[1,1,0.5],[0,-1,1.0],[0,1,1.0]];
+
+  function buildTopology() {
+    rebuildFlag.style.display = 'block';
+    // small timeout so the "rebuilding" indicator actually paints before the blocking loop runs
+    setTimeout(() => {
+      neighborCount = connectivity === 'von4' ? 4 : connectivity === 'hex6' ? 6 : 8;
+      neighborIdx = new Int32Array(N * neighborCount);
+      neighborW = new Float32Array(N * neighborCount);
+
+      for (let y = 0; y < SIZE; y++) {
+        const rowOffset = y * SIZE;
+        let offsets;
+        if (connectivity === 'hex6') {
+          offsets = (y % 2 === 0) ? HEX6_EVEN : HEX6_ODD;
+        } else if (connectivity === 'moore8') {
+          offsets = MOORE8;
+        } else {
+          offsets = VON4;
+        }
+        for (let x = 0; x < SIZE; x++) {
+          const idx = rowOffset + x;
+          const base = idx * neighborCount;
+          for (let k = 0; k < neighborCount; k++) {
+            const di = offsets[k][0], dj = offsets[k][1], w = offsets[k][2];
+            const ni = (y + di + SIZE) % SIZE;
+            const nj = (x + dj + SIZE) % SIZE;
+            neighborIdx[base + k] = ni * SIZE + nj;
+            neighborW[base + k] = w;
+          }
+        }
+      }
+
+      // Remote / small-world links: remoteK random distant sites per node, fixed weight remoteWeight.
+      if (remoteK > 0) {
+        remoteIdx = new Int32Array(N * remoteK);
+        for (let idx = 0; idx < N; idx++) {
+          const base = idx * remoteK;
+          const chosen = new Set();
+          let attempts = 0;
+          for (let k = 0; k < remoteK; k++) {
+            let target;
+            do {
+              target = (Math.random() * N) | 0;
+              attempts++;
+            } while ((target === idx || chosen.has(target)) && attempts < remoteK * 20);
+            chosen.add(target);
+            remoteIdx[base + k] = target;
+          }
+        }
+      } else {
+        remoteIdx = null;
+      }
+
+      topoStatus.innerText = `topology: ${connectivity} (${neighborCount} nn)` +
+        (remoteK > 0 ? ` + ${remoteK} remote/site` : '') + `, ${N.toLocaleString()} sites`;
+      rebuildFlag.style.display = 'none';
+    }, 10);
+  }
+
+  // ---------- lattice state (re)initialization ----------
+  function initLattice() {
+    physicalSpins = new Int8Array(N * R);
+    logical = new Int8Array(N);
+    for (let i = 0; i < N; i++) {
+      let sum = 0;
+      for (let k = 0; k < R; k++) {
+        const v = Math.random() < 0.5 ? 1 : -1;
+        physicalSpins[i * R + k] = v;
+        sum += v;
+      }
+      logical[i] = sum > 0 ? 1 : -1;
+    }
+    bestEnergyPerSite = Infinity;
+    bestPhysical = null;
+    bestLogical = null;
+    corrections = 0;
+    reheats = 0;
+    stallCounter = 0;
+    reheatFramesLeft = 0;
+    framesSinceCheck = 0;
+  }
+
+  // ---------- File Upload Handling ----------
+  const fileInput = document.getElementById('file-input');
+  const dropZone = document.getElementById('drop-zone');
+
+  fileInput.addEventListener('change', (e) => {
+    if (e.target.files.length) processFile(e.target.files[0]);
+  });
+  dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('hover'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('hover'));
+  dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('hover');
+    if (e.dataTransfer.files.length) processFile(e.dataTransfer.files[0]);
+  });
+
+  function processFile(file) {
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const img = new Image();
+      img.onload = () => {
+        const offCanvas = document.createElement('canvas');
+        offCanvas.width = SIZE;
+        offCanvas.height = SIZE;
+        const offCtx = offCanvas.getContext('2d');
+        offCtx.drawImage(img, 0, 0, SIZE, SIZE);
+        const rawData = offCtx.getImageData(0, 0, SIZE, SIZE).data;
+        for (let i = 0; i < N; i++) {
+          const r = rawData[i * 4], g = rawData[i * 4 + 1], b = rawData[i * 4 + 2];
+          const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
+          targetField[i] = (lum * 2.0) - 1.0;
+        }
+      };
+      img.src = event.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  // ---------- energy (used only periodically for Layer 2 EC checkpoint/rollback) ----------
+  // H/site = -[ J * sum_neighbors(w * s_i*s_j) + lambda * h_i * s_i ], averaged over all sites.
+  function computeEnergyPerSite() {
+    let total = 0;
+    for (let idx = 0; idx < N; idx++) {
+      const base = idx * neighborCount;
+      let hLocal = 0;
+      for (let k = 0; k < neighborCount; k++) {
+        hLocal += neighborW[base + k] * logical[neighborIdx[base + k]];
+      }
+      if (remoteK > 0) {
+        const rbase = idx * remoteK;
+        for (let k = 0; k < remoteK; k++) hLocal += remoteWeight * logical[remoteIdx[rbase + k]];
+      }
+      total += -(J * hLocal * logical[idx] + lambda * targetField[idx] * logical[idx]);
+    }
+    return total / N;
+  }
+
+  // ---------- Simulation Step (checkerboard Gibbs sampling + redundancy + EC) ----------
+  function stepSimulation() {
+    // buildTopology() fills these asynchronously (setTimeout); skip until ready.
+    if (neighborIdx === null || neighborW === null || logical === null) return;
+    if (remoteK > 0 && remoteIdx === null) return;
+    const effBeta = reheatFramesLeft > 0 ? beta / REHEAT_FACTOR : beta;
+
+    for (let pass = 0; pass < 2; pass++) {
+      for (let y = 0; y < SIZE; y++) {
+        const rowOffset = y * SIZE;
+        const startX = (y % 2 === pass) ? 0 : 1;
+        for (let x = startX; x < SIZE; x += 2) {
+          const idx = rowOffset + x;
+          const nbase = idx * neighborCount;
+
+          let hLocal = 0;
+          for (let k = 0; k < neighborCount; k++) {
+            hLocal += neighborW[nbase + k] * logical[neighborIdx[nbase + k]];
+          }
+          if (remoteK > 0) {
+            const rbase = idx * remoteK;
+            for (let k = 0; k < remoteK; k++) hLocal += remoteWeight * logical[remoteIdx[rbase + k]];
+          }
+
+          const I_i = J * hLocal + lambda * targetField[idx];
+          const exponent = Math.max(-60, Math.min(60, -2.0 * effBeta * I_i));
+          const probPos = 1.0 / (1.0 + Math.exp(exponent));
+
+          const pbase = idx * R;
+          let sum = 0;
+          for (let k = 0; k < R; k++) {
+            const v = Math.random() < probPos ? 1 : -1;
+            physicalSpins[pbase + k] = v;
+            sum += v;
+          }
+          logical[idx] = sum > 0 ? 1 : -1; // majority vote (Layer 1 EC), R is odd so no ties
+        }
+      }
+    }
+
+    if (reheatFramesLeft > 0) reheatFramesLeft--;
+
+    // ---------- Layer 2 EC: periodic checkpoint / rollback + stall-triggered reheat ----------
+    if (ecEnabled) {
+      framesSinceCheck++;
+      if (framesSinceCheck >= CHECK_EVERY) {
+        framesSinceCheck = 0;
+        const e = computeEnergyPerSite();
+        document.getElementById('val-energy').innerText = e.toFixed(4);
+
+        if (e < bestEnergyPerSite) {
+          bestEnergyPerSite = e;
+          bestPhysical = physicalSpins.slice();
+          bestLogical = logical.slice();
+          stallCounter = 0;
+        } else {
+          if (e > bestEnergyPerSite + slack) {
+            physicalSpins.set(bestPhysical);
+            logical.set(bestLogical);
+            corrections++;
+            stallCounter = 0;
+            document.getElementById('val-corrections').innerText = corrections;
+          } else {
+            stallCounter++;
+            if (stallCounter >= STALL_PATIENCE && reheatFramesLeft <= 0) {
+              reheatFramesLeft = REHEAT_DURATION;
+              reheats++;
+              stallCounter = 0;
+              document.getElementById('val-reheats').innerText = reheats;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // ---------- Render Loop ----------
+  let lastTime = performance.now();
+  let frameCount = 0;
+
+  function render() {
+    if (running) stepSimulation();
+
+    const colors = PALETTES[palette];
+    let sumMag = 0;
+    for (let i = 0; i < N; i++) {
+      const s = logical[i];
+      buf32[i] = s === 1 ? colors.pos : colors.neg;
+      sumMag += s;
+    }
+    ctx.putImageData(imgData, 0, 0);
+
+    frameCount++;
+    const now = performance.now();
+    if (now - lastTime >= 1000) {
+      document.getElementById('val-fps').innerText = frameCount;
+      document.getElementById('val-mag').innerText = (sumMag / N).toFixed(3);
+      frameCount = 0;
+      lastTime = now;
+    }
+    requestAnimationFrame(render);
+  }
+
+  // ---------- Control Listeners ----------
+  document.getElementById('beta').addEventListener('input', (e) => {
+    beta = parseFloat(e.target.value);
+    document.getElementById('val-beta').innerText = beta.toFixed(2);
+  });
+  document.getElementById('coupling').addEventListener('input', (e) => {
+    J = parseFloat(e.target.value);
+    document.getElementById('val-j').innerText = J.toFixed(2);
+  });
+  document.getElementById('lambda').addEventListener('input', (e) => {
+    lambda = parseFloat(e.target.value);
+    document.getElementById('val-lambda').innerText = lambda.toFixed(2);
+  });
+  document.getElementById('palette').addEventListener('change', (e) => { palette = e.target.value; });
+
+  document.getElementById('connectivity').addEventListener('change', (e) => {
+    connectivity = e.target.value;
+    buildTopology();
+  });
+  document.getElementById('remotek').addEventListener('input', (e) => {
+    document.getElementById('val-remotek').innerText = e.target.value;
+  });
+  document.getElementById('remotek').addEventListener('change', (e) => {
+    remoteK = parseInt(e.target.value, 10);
+    buildTopology();
+  });
+  document.getElementById('remotew').addEventListener('input', (e) => {
+    remoteWeight = parseFloat(e.target.value);
+    document.getElementById('val-remotew').innerText = remoteWeight.toFixed(2);
+  });
+
+  document.getElementById('redundancy').addEventListener('change', (e) => {
+    R = parseInt(e.target.value, 10);
+    initLattice();
+  });
+  document.getElementById('ec-enabled').addEventListener('change', (e) => {
+    ecEnabled = e.target.checked;
+    if (!ecEnabled) document.getElementById('val-energy').innerText = '-';
+  });
+  document.getElementById('slack').addEventListener('input', (e) => {
+    slack = parseFloat(e.target.value);
+    document.getElementById('val-slack').innerText = slack.toFixed(2);
+  });
+
+  document.getElementById('btn-toggle').addEventListener('click', (e) => {
+    running = !running;
+    e.target.innerText = running ? 'Pause' : 'Resume';
+    e.target.className = running ? 'btn-primary' : '';
+  });
+  document.getElementById('btn-reset').addEventListener('click', () => {
+    initLattice();
+    document.getElementById('val-corrections').innerText = '0';
+    document.getElementById('val-reheats').innerText = '0';
+    document.getElementById('val-energy').innerText = ecEnabled ? '-' : '-';
+  });
+
+  // ---------- Boot ----------
+  buildTopology();
+  initLattice();
+  requestAnimationFrame(render);
+</script>
+</body>
+</html>
