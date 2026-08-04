@@ -10,7 +10,55 @@ The application combines stochastic optimization, configurable network topologie
 
 ---
 
+# Files
+
+| File | Description |
+|------|-------------|
+| `pbit_factorization.html` | Main p-bit factorization simulator |
+| `pbit_image-difussion.html` | p-Bit lattice image diffusion simulator with webcam capture |
+| `pbit_lattice_ec.html` | Lattice simulation with error correction |
+| `pbit_factorizer.py` | Python CLI factorizer |
+
+---
+
 # Features
+
+- Factor arbitrary odd integers.
+- Configurable p-bit network size.
+- Dynamic thermal annealing.
+- Multiple Ising connectivity models.
+- Long-range random couplings.
+- Automatic bit freezing.
+- Error-correction mechanisms.
+- Automatic hyperparameter tuning.
+- Live convergence statistics.
+- Multiple visualization modes (Ising, Phase Field, Lattice Sum, Binary Decode, QUBO Energy Landscape).
+- QUBO encoding option that formulates the multiplication circuit as a constraint satisfaction problem with structured energy landscape (partial product, adder, and product constraints).
+- Penalty weights A1, A2, A3 configurable; A3 (product constraint) dominates.
+- BigInt support for all integer state.
+- Real-time rendering at 256×256 resolution.
+
+---
+
+# p-Bit Lattice Image Diffusion (`pbit_image-difussion.html`)
+
+A standalone simulator that evolves a 1024×1024 p-bit lattice toward a target image. The target image provides a local bias field (h_i) that guides the stochastic p-bit dynamics, producing a diffusion process where the lattice gradually converges to a pixelated reconstruction of the input.
+
+## Target Image Input Modes
+
+- **File Upload**: Drag & drop or browse for an image file.
+- **Webcam Capture**: Live webcam feed with continuous frame updates.
+
+## Webcam Capture
+
+The webcam mode provides a live video preview and continuous frame capture:
+
+1. Click **Start Webcam** to begin the feed (requires camera permission).
+2. The webcam preview appears and the p-bit lattice continuously diffuses toward the live camera frame.
+3. Click **Capture Frame** to freeze the current frame and hold it as the target.
+4. Click **Stop** to end the webcam session and return to the idle state.
+
+The webcam feed is converted to grayscale luminance and scaled to the [-1, +1] bias field, identical to the file upload pipeline.
 
 - Factor arbitrary odd integers.
 - Configurable p-bit network size.
