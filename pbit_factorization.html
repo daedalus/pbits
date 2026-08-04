@@ -829,12 +829,22 @@
     renderBitStrip('strip-decode-Y', y, new Array(BITS).fill(false));
   }
 
-  function computeQUBOEnergy() {
-    // Decode current p-bit probabilities to binary values
-    let x = 0n, y = 0n;
-    for (let i = 0; i < BITS; i++) {
-      if (pbitsX[i] >= 0.5) x |= (1n << BigInt(i));
-      if (pbitsY[i] >= 0.5) y |= (1n << BigInt(i));
+  function computeQUBOEnergy(xOverride, yOverride) {
+    const hasX = arguments.length > 0;
+    const hasY = arguments.length > 1;
+    let x = hasX ? xOverride : 0n;
+    let y = hasY ? yOverride : 0n;
+    if (!hasX) {
+      x = 0n;
+      for (let i = 0; i < BITS; i++) {
+        if (pbitsX[i] >= 0.5) x |= (1n << BigInt(i));
+      }
+    }
+    if (!hasY) {
+      y = 0n;
+      for (let i = 0; i < BITS; i++) {
+        if (pbitsY[i] >= 0.5) y |= (1n << BigInt(i));
+      }
     }
 
     const nBits = BITS;
@@ -935,7 +945,7 @@
     // QUBO energy computation
     let quboResult = null;
     if (quboMode) {
-      quboResult = computeQUBOEnergy();
+      quboResult = computeQUBOEnergy(intX, intY);
       err = BigInt(Math.round(quboResult.total));
     }
 
@@ -950,11 +960,7 @@
         const flippedX = intX ^ (1n << BigInt(i));
         let errX;
         if (quboMode) {
-          const savedX = intX;
-          intX = flippedX;
-          const qResult = computeQUBOEnergy();
-          errX = BigInt(Math.round(qResult.total));
-          intX = savedX;
+          errX = BigInt(Math.round(computeQUBOEnergy(flippedX, intY).total));
         } else {
           const prodX = flippedX * intY;
           errX = TARGET_N > prodX ? TARGET_N - prodX : prodX - TARGET_N;
@@ -967,11 +973,7 @@
         const flippedY = intY ^ (1n << BigInt(i));
         let errY;
         if (quboMode) {
-          const savedY = intY;
-          intY = flippedY;
-          const qResult = computeQUBOEnergy();
-          errY = BigInt(Math.round(qResult.total));
-          intY = savedY;
+          errY = BigInt(Math.round(computeQUBOEnergy(intX, flippedY).total));
         } else {
           const prodY = intX * flippedY;
           errY = TARGET_N > prodY ? TARGET_N - prodY : prodY - TARGET_N;
@@ -984,7 +986,7 @@
       currentProd = intX * intY;
       err = TARGET_N > currentProd ? TARGET_N - currentProd : currentProd - TARGET_N;
       if (quboMode) {
-        quboResult = computeQUBOEnergy();
+        quboResult = computeQUBOEnergy(intX, intY);
         err = BigInt(Math.round(quboResult.total));
       }
     }
