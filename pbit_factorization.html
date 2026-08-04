@@ -355,6 +355,7 @@
         <option value="latticeSum">Lattice Sum</option>
         <option value="decode">Binary Decode</option>
         <option value="qubo">QUBO Energy Landscape</option>
+        <option value="fft">FFT Spectrum</option>
       </select>
     </div>
 
@@ -1351,6 +1352,8 @@ function renderGrid() {
           data[idx+3] = 255;
         }
       }
+    } else if (vizMode === 'fft') {
+      renderFFTSpectrum();
     } else {
       // Synthesize 256x256 pixel grid representing full Ising interaction matrix
       for (let y = 0; y < 256; y++) {
@@ -1382,6 +1385,117 @@ function renderGrid() {
       }
     }
     gridCtx.putImageData(gridImgData, 0, 0);
+  }
+
+  // 1D Radix-2 Cooley-Tukey FFT (in-place on interleaved re/im arrays)
+  function fft1d(re, im) {
+    const n = re.length;
+    let j = 0;
+    for (let i = 0; i < n; i++) {
+      if (j > i) {
+        let tmp = re[i]; re[i] = re[j]; re[j] = tmp;
+        tmp = im[i]; im[i] = im[j]; im[j] = tmp;
+      }
+      let m = n >> 1;
+      while (m >= 1 && j >= m) { j -= m; m >>= 1; }
+      j += m;
+    }
+    for (let len = 2; len <= n; len <<= 1) {
+      const half = len >> 1;
+      const angle = -2 * Math.PI / len;
+      const wRe = Math.cos(angle);
+      const wIm = Math.sin(angle);
+      for (let i = 0; i < n; i += len) {
+        let curRe = 1, curIm = 0;
+        for (let k = 0; k < half; k++) {
+          const tRe = curRe * re[i + k + half] - curIm * im[i + k + half];
+          const tIm = curRe * im[i + k + half] + curIm * re[i + k + half];
+          re[i + k + half] = re[i + k] - tRe;
+          im[i + k + half] = im[i + k] - tIm;
+          re[i + k] += tRe;
+          im[i + k] += tIm;
+          const newRe = curRe * wRe - curIm * wIm;
+          const newIm = curRe * wIm + curIm * wRe;
+          curRe = newRe;
+          curIm = newIm;
+        }
+      }
+    }
+  }
+
+  function renderFFTSpectrum() {
+    const data = gridImgData.data;
+    const T = parseFloat(sliderT.value);
+    const scale = 256 / BITS;
+
+    // Build 256x256 real signal from p-bit probabilities
+    const sig = new Float64Array(256 * 256);
+    for (let y = 0; y < 256; y++) {
+      for (let x = 0; x < 256; x++) {
+        const bitX = Math.floor(x / scale);
+        const bitY = Math.floor(y / scale);
+        if (bitX >= BITS || bitY >= BITS) {
+          sig[y * 256 + x] = 0;
+        } else {
+          sig[y * 256 + x] = (pbitsX[bitX] + pbitsY[bitY]) * 0.5;
+        }
+      }
+    }
+
+    // 2D FFT: rows then columns, keeping real and imaginary separate
+    const re = new Float64Array(256 * 256);
+    const im = new Float64Array(256 * 256);
+
+    // Copy signal to re, im = 0
+    for (let i = 0; i < 256 * 256; i++) { re[i] = sig[i]; im[i] = 0; }
+
+    // FFT rows
+    for (let y = 0; y < 256; y++) {
+      const rowRe = new Float64Array(256);
+      const rowIm = new Float64Array(256);
+      for (let x = 0; x < 256; x++) { rowRe[x] = re[y * 256 + x]; rowIm[x] = im[y * 256 + x]; }
+      fft1d(rowRe, rowIm);
+      for (let x = 0; x < 256; x++) { re[y * 256 + x] = rowRe[x]; im[y * 256 + x] = rowIm[x]; }
+    }
+
+    // FFT columns
+    for (let x = 0; x < 256; x++) {
+      const colRe = new Float64Array(256);
+      const colIm = new Float64Array(256);
+      for (let y = 0; y < 256; y++) { colRe[y] = re[y * 256 + x]; colIm[y] = im[y * 256 + x]; }
+      fft1d(colRe, colIm);
+      for (let y = 0; y < 256; y++) { re[y * 256 + x] = colRe[y]; im[y * 256 + x] = colIm[y]; }
+    }
+
+    // Compute magnitude spectrum with log scaling, centered
+    let maxMag = 0;
+    const mag = new Float64Array(256 * 256);
+    for (let y = 0; y < 256; y++) {
+      for (let x = 0; x < 256; x++) {
+        const r = re[y * 256 + x];
+        const i2 = im[y * 256 + x];
+        const m = Math.sqrt(r * r + i2 * i2);
+        mag[y * 256 + x] = m;
+        if (m > maxMag) maxMag = m;
+      }
+    }
+
+    // Shift zero-frequency to center and render
+    for (let y = 0; y < 256; y++) {
+      for (let x = 0; x < 256; x++) {
+        const idx = (y * 256 + x) * 4;
+        // Shift coordinates for centering
+        const sy = (y + 128) % 256;
+        const sx = (x + 128) % 256;
+        const m = mag[sy * 256 + sx];
+        const logMag = maxMag > 0 ? Math.log10(m + 1) / Math.log10(maxMag + 1) : 0;
+        // Color map: dark → cyan → green → yellow → white
+        data[idx]     = logMag < 0.5 ? logMag * 2 * 255 : 255;
+        data[idx + 1] = logMag < 0.5 ? logMag * 2 * 255 : (logMag - 0.5) * 2 * 255;
+        data[idx + 2] = logMag < 0.5 ? 255 : 255 - (logMag - 0.5) * 2 * 200;
+        data[idx + 3] = 255;
+      }
+    }
   }
 
 function renderGraph() {
