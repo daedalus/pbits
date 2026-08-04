@@ -1003,6 +1003,20 @@
     errorHistory.push(Number(err));
     if (errorHistory.length > 200) errorHistory.shift();
 
+    // Auto-freeze activation
+    if (autoFreeze && !freezeActive) {
+      const shouldFreeze = freezeThreshold > 0
+        ? Number(err) <= freezeThreshold
+        : prevErr !== Infinity && Number(err) < prevErr;
+      if (shouldFreeze) {
+        freezeActive = true;
+        for (let i = 0; i < BITS; i++) {
+          if (clampedX[i]) frozenX[i] = true;
+          if (clampedY[i]) frozenY[i] = true;
+        }
+      }
+    }
+
     const currentGCD = gcd(intX, TARGET_N);
 
     // Dynamic Feedback and Error Correction
@@ -1104,6 +1118,8 @@
     if (vizMode === 'decode' && step % 10 === 0) decodeNow();
 
     renderGraph();
+
+    prevErr = Number(err);
 
     // Check for Lock: any nontrivial divisor of N is a valid factor pair.
     if (currentGCD > 1n && currentGCD < TARGET_N) {
