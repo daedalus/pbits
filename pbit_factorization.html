@@ -848,29 +848,11 @@
       yb[i] = Number((y >> BigInt(i)) & 1n);
     }
 
-    // Partial products: p[i][j] = xb[i] AND yb[j]
-    // We don't store p as separate variables; we compute the penalty directly
-    // H_partial = A1 * sum_{i,j} (p_{ij} - xb[i]*yb[j])
-    // Since p_{ij} = xb[i]*yb[j] by definition, this term is 0 when partial products are correct
-    // But we need auxiliary variables for the QUBO. For the demo, we compute the energy
-    // using the decoded values directly.
-    let partialEnergy = 0;
-    for (let i = 0; i < nBits; i++) {
-      for (let j = 0; j < nBits; j++) {
-        const pij = xb[i] & yb[j];
-        const target = xb[i] * yb[j]; // same as pij for binary
-        // In a full QUBO, p_{ij} would be an auxiliary variable.
-        // Here we use the decoded value directly since p_{ij} = x_i AND y_j.
-        partialEnergy += Math.abs(pij - target);
-      }
-    }
-
     // Compute product bits using carry chain
     const prodBits = new Array(totalBits).fill(0);
     const carry = new Array(totalBits + 1).fill(0);
 
     for (let k = 0; k < totalBits; k++) {
-      // Sum of partial products at position k
       let sum = carry[k];
       for (let i = 0; i < nBits; i++) {
         const j = k - i;
@@ -882,7 +864,22 @@
       carry[k + 1] = Math.floor(sum / 2);
     }
 
-    // Adder constraint error: check consistency of carry chain
+    // Partial product energy: compare partial product sum at each bit
+    // position against the expected bit+carry decomposition.
+    let partialEnergy = 0;
+    for (let k = 0; k < totalBits; k++) {
+      let sum = carry[k];
+      for (let i = 0; i < nBits; i++) {
+        const j = k - i;
+        if (j >= 0 && j < nBits) {
+          sum += xb[i] & yb[j];
+        }
+      }
+      const expected = prodBits[k] + 2 * carry[k + 1];
+      partialEnergy += (sum - expected) * (sum - expected);
+    }
+
+    // Adder constraint error: verify carry chain consistency
     let adderEnergy = 0;
     for (let k = 0; k < totalBits; k++) {
       let sum = carry[k];
@@ -892,8 +889,8 @@
           sum += xb[i] & yb[j];
         }
       }
-      const expectedSum = prodBits[k] + 2 * carry[k + 1];
-      adderEnergy += Math.abs(sum - expectedSum);
+      const expectedCarry = Math.floor(sum / 2);
+      adderEnergy += (carry[k + 1] - expectedCarry) * (carry[k + 1] - expectedCarry);
     }
 
     // Product constraint: prodBits should equal N's bits
@@ -951,14 +948,16 @@
       for (let i = 0; i < BITS; i++) {
         if (frozenX[i]) continue;
         const flippedX = intX ^ (1n << BigInt(i));
-        const prodX = flippedX * intY;
-        let errX = TARGET_N > prodX ? TARGET_N - prodX : prodX - TARGET_N;
+        let errX;
         if (quboMode) {
-          // Recompute QUBO energy for the flipped X
-          const tempX = intX ^ (1n << BigInt(i));
-          const tempProd = tempX * intY;
-          let tempErr = TARGET_N > tempProd ? TARGET_N - tempProd : tempProd - TARGET_N;
-          errX = tempErr;
+          const savedX = intX;
+          intX = flippedX;
+          const qResult = computeQUBOEnergy();
+          errX = BigInt(Math.round(qResult.total));
+          intX = savedX;
+        } else {
+          const prodX = flippedX * intY;
+          errX = TARGET_N > prodX ? TARGET_N - prodX : prodX - TARGET_N;
         }
         if (errX < bestErr) { bestErr = errX; bestIntX = flippedX; }
       }
@@ -966,13 +965,16 @@
       for (let i = 0; i < BITS; i++) {
         if (frozenY[i]) continue;
         const flippedY = intY ^ (1n << BigInt(i));
-        const prodY = intX * flippedY;
-        let errY = TARGET_N > prodY ? TARGET_N - prodY : prodY - TARGET_N;
+        let errY;
         if (quboMode) {
-          const tempY = intY ^ (1n << BigInt(i));
-          const tempProd = intX * tempY;
-          let tempErr = TARGET_N > tempProd ? TARGET_N - tempProd : tempProd - TARGET_N;
-          errY = tempErr;
+          const savedY = intY;
+          intY = flippedY;
+          const qResult = computeQUBOEnergy();
+          errY = BigInt(Math.round(qResult.total));
+          intY = savedY;
+        } else {
+          const prodY = intX * flippedY;
+          errY = TARGET_N > prodY ? TARGET_N - prodY : prodY - TARGET_N;
         }
         if (errY < bestErr) { bestErr = errY; bestIntY = flippedY; }
       }
@@ -985,6 +987,15 @@
         quboResult = computeQUBOEnergy();
         err = BigInt(Math.round(quboResult.total));
       }
+    }
+
+    // Update QUBO display
+    if (quboMode && quboResult) {
+      document.getElementById('disp-qubo-energy').innerText = quboResult.total.toLocaleString();
+      document.getElementById('disp-qubo-partial').innerText = quboResult.partial.toLocaleString();
+      document.getElementById('disp-qubo-adder').innerText = quboResult.adder.toLocaleString();
+      document.getElementById('disp-qubo-product').innerText = quboResult.product.toLocaleString();
+      document.getElementById('disp-qubo-vars').innerText = quboResult.varCount;
     }
 
     errorHistory.push(Number(err));
