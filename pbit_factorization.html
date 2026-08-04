@@ -1467,32 +1467,38 @@ function renderGrid() {
       for (let y = 0; y < 256; y++) { re[y * 256 + x] = colRe[y]; im[y * 256 + x] = colIm[y]; }
     }
 
-    // Compute magnitude spectrum with log scaling, centered
-    let maxMag = 0;
+    // Compute magnitude spectrum, centered
     const mag = new Float64Array(256 * 256);
     for (let y = 0; y < 256; y++) {
       for (let x = 0; x < 256; x++) {
         const r = re[y * 256 + x];
         const i2 = im[y * 256 + x];
-        const m = Math.sqrt(r * r + i2 * i2);
-        mag[y * 256 + x] = m;
-        if (m > maxMag) maxMag = m;
+        mag[y * 256 + x] = Math.sqrt(r * r + i2 * i2);
       }
     }
 
-    // Shift zero-frequency to center and render
+    // Shift zero-frequency to center and render with log scale
+    const logMag = new Float64Array(256 * 256);
+    let maxLog = 0;
     for (let y = 0; y < 256; y++) {
       for (let x = 0; x < 256; x++) {
-        const idx = (y * 256 + x) * 4;
-        // Shift coordinates for centering
         const sy = (y + 128) % 256;
         const sx = (x + 128) % 256;
         const m = mag[sy * 256 + sx];
-        const logMag = maxMag > 0 ? Math.log10(m + 1) / Math.log10(maxMag + 1) : 0;
+        const lm = Math.log10(m + 1);
+        logMag[y * 256 + x] = lm;
+        if (lm > maxLog) maxLog = lm;
+      }
+    }
+
+    for (let y = 0; y < 256; y++) {
+      for (let x = 0; x < 256; x++) {
+        const idx = (y * 256 + x) * 4;
+        const norm = maxLog > 0 ? logMag[y * 256 + x] / maxLog : 0;
         // Color map: dark → cyan → green → yellow → white
-        data[idx]     = logMag < 0.5 ? logMag * 2 * 255 : 255;
-        data[idx + 1] = logMag < 0.5 ? logMag * 2 * 255 : (logMag - 0.5) * 2 * 255;
-        data[idx + 2] = logMag < 0.5 ? 255 : 255 - (logMag - 0.5) * 2 * 200;
+        data[idx]     = norm < 0.33 ? norm * 3 * 80 : (norm < 0.66 ? 80 + (norm - 0.33) * 3 * 175 : 255);
+        data[idx + 1] = norm < 0.33 ? norm * 3 * 255 : (norm < 0.66 ? 80 + (norm - 0.33) * 3 * 175 : 255 - (norm - 0.66) * 3 * 200);
+        data[idx + 2] = norm < 0.33 ? 255 : (norm < 0.66 ? 255 - (norm - 0.33) * 3 * 175 : 55);
         data[idx + 3] = 255;
       }
     }
