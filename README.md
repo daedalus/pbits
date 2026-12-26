@@ -1,5 +1,7 @@
 # P-Bit Ising Array Factorization Engine
 
+I, Darío Clavijo can only take credit for prompting several LLMs to make this piece of work.
+
 An interactive browser-based simulator for exploring probabilistic-bit (p-bit) networks applied to integer factorization using an Ising-inspired optimization process.
 
 The application combines stochastic optimization, configurable network topologies, error-correction strategies, and multiple real-time visualizations that expose different representations of the evolving p-bit state.
